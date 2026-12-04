@@ -29,7 +29,9 @@ jobs:
         working-directory: .
         run: |
           if [ -n "${ANDROID_KEYSTORE}" ]; then
-            printf '%s' "$ANDROID_KEYSTORE" | tr -cd 'A-Za-z0-9+/=' | base64 -d > android/release.keystore
+            CLEAN=$(printf '%s' "$ANDROID_KEYSTORE" | tr -cd 'A-Za-z0-9+/=')
+            echo "Valeur du secret : ${#CLEAN} caractères base64 valides (attendu : 3608, commençant par MIIK)."
+            printf '%s' "$CLEAN" | base64 -d > android/release.keystore
             if [ $(stat -c%s android/release.keystore) -lt 1000 ]; then
               echo "Keystore décodé trop petit — valeur du secret invalide."
               exit 1
