@@ -29,8 +29,8 @@ jobs:
         working-directory: .
         run: |
           if [ -n "${ANDROID_KEYSTORE}" ]; then
-            printf '%s' "$ANDROID_KEYSTORE" | base64 -d > android/release.keystore
-            echo "Keystore décodé."
+            printf '%s' "$ANDROID_KEYSTORE" | tr -d ' \n\r\t' | base64 -d > android/release.keystore
+            echo "Keystore décodé ($(stat -c%s android/release.keystore) octets)."
           else
             echo "ANDROID_KEYSTORE absent : build debug non signé stable."
           fi
