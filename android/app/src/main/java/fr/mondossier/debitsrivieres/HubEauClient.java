@@ -192,7 +192,8 @@ public final class HubEauClient {
                 + "?code_entite=" + java.net.URLEncoder.encode(stationCode, "UTF-8")
                 + "&date_debut_obs=" + fmt.format(new Date(startMs))
                 + "&date_fin_obs=" + fmt.format(new Date(endMs))
-                + "&size=5000&format=json&sort=asc";
+                + "&size=5000&format=json&sort=asc"
+                + "&fields=grandeur_hydro,date_obs,resultat_obs";
         Series s = parseObservationsTr(url);
         // le temps réel ne maintient qu'un mois d'historique : complément par débits moyens journaliers si vide
         if (s.isEmpty() && endMs - startMs > 24L * 3600_000L) {
@@ -209,7 +210,8 @@ public final class HubEauClient {
                 + "?code_entite=" + java.net.URLEncoder.encode(stationCode, "UTF-8")
                 + "&date_debut_obs_elab=" + fmt.format(new Date(startMs))
                 + "&date_fin_obs_elab=" + fmt.format(new Date(endMs))
-                + "&size=20000&format=json&sort=asc";
+                + "&size=20000&format=json&sort=asc"
+                + "&fields=grandeur_hydro_elab,date_obs_elab,resultat_obs_elab";
         Series s = new Series();
         JSONObject root = new JSONObject(get(url));
         JSONArray arr = root.optJSONArray("data");
