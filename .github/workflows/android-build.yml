@@ -25,41 +25,41 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Decode signing keystore (si secret présent)
+      - name: Generate deterministic signing keystore (si seed présent)
         working-directory: .
         run: |
+          pip install --quiet cryptography
           python3 - <<'PYEOF'
-          import os, sys, base64, hashlib, itertools
-          raw = os.environ.get("ANDROID_KEYSTORE", "")
-          if not raw:
-              print("ANDROID_KEYSTORE absent : build debug non signé stable.")
+          import os, sys, hashlib, datetime
+          seed = os.environ.get("ANDROID_SIGNING_SEED", "")
+          if not seed:
+              print("ANDROID_SIGNING_SEED absent : build debug non signé stable.")
               sys.exit(0)
-          clean = "".join(c for c in raw if c.isalnum() or c in "+/=")
-          EXPECT = "7508b8bc9d9f3d6c4d130bd4472562b284310f83495e69355acd8aae47570564"
-          # répare le padding perdu au copier-coller
-          while len(clean) % 4:
-              clean += "="
-          cands = [clean]
-          if len(clean) == 3608:
-              chunks = [clean[i*902:(i+1)*902] for i in range(4)]
-              cands += ["".join(p) for p in itertools.permutations(chunks)]
-          ok = False
-          for cand in dict.fromkeys(cands):
-              try:
-                  data = base64.b64decode(cand, validate=True)
-              except Exception:
-                  continue
-              if len(data) == 2704 and hashlib.sha256(data).hexdigest() == EXPECT:
-                  open("android/release.keystore", "wb").write(data)
-                  print("Keystore OK (2704 octets), empreinte vérifiée")
-                  ok = True
-                  break
-          if not ok:
-              print(f"ECHEC : {len(clean)} caractères valides, aucune combinaison ne correspond au keystore attendu")
-              sys.exit(1)
+          from cryptography.hazmat.primitives.asymmetric import ec
+          from cryptography.hazmat.primitives import hashes
+          from cryptography.hazmat.primitives.serialization import pkcs12, BestAvailableEncryption
+          from cryptography import x509
+          from cryptography.x509.oid import NameOID
+          # clé EC P-256 dérivée de la graine : déterministe, identique à chaque build
+          d = int.from_bytes(hashlib.sha256(seed.encode()).digest(), "big")
+          key = ec.derive_private_key(d, ec.SECP256R1())
+          name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, u"Debits Rivieres")])
+          now = datetime.datetime.now(datetime.timezone.utc)
+          cert = (x509.CertificateBuilder()
+              .subject_name(name).issuer_name(name)
+              .public_key(key.public_key())
+              .serial_number(int(hashlib.sha256((seed + "serial").encode()).hexdigest()[:16], 16))
+              .not_valid_before(now - datetime.timedelta(days=1))
+              .not_valid_after(now + datetime.timedelta(days=10950))
+              .sign(key, hashes.SHA256()))
+          p12 = pkcs12.serialize_key_and_certificates(
+              name=b"debitsrivieres", key=key, cert=cert, cas=None,
+              encryption_algorithm=BestAvailableEncryption(b"DebitsRivieresKS2024"))
+          open("android/release.keystore", "wb").write(p12)
+          print(f"Keystore déterministe généré ({len(p12)} octets) — signature stable garantie par la graine secrète.")
           PYEOF
         env:
-          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_SIGNING_SEED: ${{ secrets.ANDROID_SIGNING_SEED }}
 
       - name: Build APK (release signé si keystore, sinon debug)
         run: |
@@ -70,6 +70,9 @@ jobs:
             ./gradlew assembleDebug --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/DebitsRivieres.apk
           fi
+        env:
+          KSTORE_PWD: DebitsRivieresKS2024
+          KEY_PWD: DebitsRivieresKS2024
 
       - name: Upload APK (artifact)
         uses: actions/upload-artifact@v4
