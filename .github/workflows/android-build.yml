@@ -34,11 +34,12 @@ jobs:
             while [ $((${#CLEAN} % 4)) -ne 0 ]; do CLEAN="${CLEAN}="; done
             echo "Valeur du secret : ${#CLEAN} caractères base64 valides (attendu : 3608, commençant par MIIK)."
             printf '%s' "$CLEAN" | base64 -d > android/release.keystore
-            if [ $(stat -c%s android/release.keystore) -lt 1000 ]; then
-              echo "Keystore décodé trop petit — valeur du secret invalide."
+            if [ $(stat -c%s android/release.keystore) -ne 2704 ]; then
+              echo "Keystore décodé trop petit ou corrompu — valeur du secret invalide (attendu : 2704 octets)."
               exit 1
             fi
-            echo "Keystore décodé ($(stat -c%s android/release.keystore) octets)."
+            ACTUAL=$(sha256sum android/release.keystore | cut -d' ' -f1)
+            echo "Keystore décodé (2704 octets) — empreinte : $ACTUAL (attendue : 7508b8bc9d9f3d6c4d130bd4472562b284310f83495e69355acd8aae47570564)"
           else
             echo "ANDROID_KEYSTORE absent : build debug non signé stable."
           fi
