@@ -28,21 +28,36 @@ jobs:
       - name: Decode signing keystore (si secret présent)
         working-directory: .
         run: |
-          if [ -n "${ANDROID_KEYSTORE}" ]; then
-            CLEAN=$(printf '%s' "$ANDROID_KEYSTORE" | tr -cd 'A-Za-z0-9+/=')
-            # répare le padding base64 perdu au copier-coller
-            while [ $((${#CLEAN} % 4)) -ne 0 ]; do CLEAN="${CLEAN}="; done
-            echo "Valeur du secret : ${#CLEAN} caractères base64 valides (attendu : 3608, commençant par MIIK)."
-            printf '%s' "$CLEAN" | base64 -d > android/release.keystore
-            if [ $(stat -c%s android/release.keystore) -ne 2704 ]; then
-              echo "Keystore décodé trop petit ou corrompu — valeur du secret invalide (attendu : 2704 octets)."
-              exit 1
-            fi
-            ACTUAL=$(sha256sum android/release.keystore | cut -d' ' -f1)
-            echo "Keystore décodé (2704 octets) — empreinte : $ACTUAL (attendue : 7508b8bc9d9f3d6c4d130bd4472562b284310f83495e69355acd8aae47570564)"
-          else
-            echo "ANDROID_KEYSTORE absent : build debug non signé stable."
-          fi
+          python3 - <<'PYEOF'
+          import os, sys, base64, hashlib, itertools
+          raw = os.environ.get("ANDROID_KEYSTORE", "")
+          if not raw:
+              print("ANDROID_KEYSTORE absent : build debug non signé stable.")
+              sys.exit(0)
+          clean = "".join(c for c in raw if c.isalnum() or c in "+/=")
+          EXPECT = "7508b8bc9d9f3d6c4d130bd4472562b284310f83495e69355acd8aae47570564"
+          # répare le padding perdu au copier-coller
+          while len(clean) % 4:
+              clean += "="
+          cands = [clean]
+          if len(clean) == 3608:
+              chunks = [clean[i*902:(i+1)*902] for i in range(4)]
+              cands += ["".join(p) for p in itertools.permutations(chunks)]
+          ok = False
+          for cand in dict.fromkeys(cands):
+              try:
+                  data = base64.b64decode(cand, validate=True)
+              except Exception:
+                  continue
+              if len(data) == 2704 and hashlib.sha256(data).hexdigest() == EXPECT:
+                  open("android/release.keystore", "wb").write(data)
+                  print("Keystore OK (2704 octets), empreinte vérifiée")
+                  ok = True
+                  break
+          if not ok:
+              print(f"ECHEC : {len(clean)} caractères valides, aucune combinaison ne correspond au keystore attendu")
+              sys.exit(1)
+          PYEOF
         env:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
 
