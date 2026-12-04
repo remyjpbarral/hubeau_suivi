@@ -138,6 +138,38 @@ public class MainActivity extends AppCompatActivity {
         loadReferentiel();
         warmupFavoritesAndRecent();
         showCrashReportIfAny();
+        if (savedInstanceState != null) {
+            restoreInstanceState(savedInstanceState);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("selectedPeriod", selectedPeriod);
+        outState.putBoolean("chartIsHeight", chartIsHeight);
+        if (currentStation != null) {
+            outState.putString("stCode", currentStation.code);
+            outState.putString("stLibelle", currentStation.libelle);
+            outState.putString("stCoursEau", currentStation.coursEau == null ? "" : currentStation.coursEau);
+            if (currentStation.lat != null) outState.putDouble("stLat", currentStation.lat);
+            if (currentStation.lon != null) outState.putDouble("stLon", currentStation.lon);
+        }
+    }
+
+    private void restoreInstanceState(Bundle in) {
+        selectedPeriod = Math.max(0, Math.min(PERIODS.length - 1, in.getInt("selectedPeriod", selectedPeriod)));
+        chartIsHeight = in.getBoolean("chartIsHeight", false);
+        String code = in.getString("stCode");
+        String libelle = in.getString("stLibelle");
+        if (code != null && libelle != null) {
+            Double lat = in.containsKey("stLat") ? in.getDouble("stLat") : null;
+            Double lon = in.containsKey("stLon") ? in.getDouble("stLon") : null;
+            currentStation = new HubEauClient.Station(code, libelle,
+                    in.getString("stCoursEau", ""), lat, lon);
+            RecentStore.add(this, currentStation);
+            loadDebits();
+        }
     }
 
     private void showCrashReportIfAny() {
