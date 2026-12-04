@@ -25,23 +25,45 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Decode signing keystore (si secret présent)
+        working-directory: .
+        run: |
+          if [ -n "${ANDROID_KEYSTORE}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE" | base64 -d > android/release.keystore
+            echo "Keystore décodé."
+          else
+            echo "ANDROID_KEYSTORE absent : build debug non signé stable."
+          fi
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+
+      - name: Build APK (release signé si keystore, sinon debug)
+        run: |
+          if [ -f ../release.keystore ]; then
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/DebitsRivieres.apk
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/DebitsRivieres.apk
+          fi
 
       - name: Upload APK (artifact)
         uses: actions/upload-artifact@v4
         with:
           name: DebitsRivieres-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/DebitsRivieres.apk
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-debug
-          name: APK debug (dernier build)
-          body: APK debug généré automatiquement par le workflow « Build APK Android ». Toujours à jour avec le dernier build de la branche.
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          name: APK (dernier build)
+          body: |
+            APK généré automatiquement par le workflow « Build APK Android ».
+            Signé avec la clé stable : les mises à jour s'installent par-dessus la version précédente.
+            Toujours à jour avec le dernier build de la branche.
+          files: android/app/build/outputs/apk/DebitsRivieres.apk
           prerelease: true
           overwrite_files: true
         env:
