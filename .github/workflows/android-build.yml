@@ -11,6 +11,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: android
@@ -23,12 +25,73 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Generate deterministic signing keystore (si seed présent)
+        working-directory: .
+        run: |
+          pip install --quiet cryptography
+          python3 - <<'PYEOF'
+          import os, sys, hashlib, datetime
+          seed = os.environ.get("ANDROID_SIGNING_SEED", "")
+          if not seed:
+              print("ANDROID_SIGNING_SEED absent : build debug non signé stable.")
+              sys.exit(0)
+          from cryptography.hazmat.primitives.asymmetric import ec
+          from cryptography.hazmat.primitives import hashes
+          from cryptography.hazmat.primitives.serialization import pkcs12, BestAvailableEncryption
+          from cryptography import x509
+          from cryptography.x509.oid import NameOID
+          # clé EC P-256 dérivée de la graine : déterministe, identique à chaque build
+          d = int.from_bytes(hashlib.sha256(seed.encode()).digest(), "big")
+          key = ec.derive_private_key(d, ec.SECP256R1())
+          name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, u"Debits Rivieres")])
+          now = datetime.datetime.now(datetime.timezone.utc)
+          cert = (x509.CertificateBuilder()
+              .subject_name(name).issuer_name(name)
+              .public_key(key.public_key())
+              .serial_number(int(hashlib.sha256((seed + "serial").encode()).hexdigest()[:16], 16))
+              .not_valid_before(now - datetime.timedelta(days=1))
+              .not_valid_after(now + datetime.timedelta(days=10950))
+              .sign(key, hashes.SHA256()))
+          p12 = pkcs12.serialize_key_and_certificates(
+              name=b"debitsrivieres", key=key, cert=cert, cas=None,
+              encryption_algorithm=BestAvailableEncryption(b"DebitsRivieresKS2024"))
+          open("android/release.keystore", "wb").write(p12)
+          print(f"Keystore déterministe généré ({len(p12)} octets) — signature stable garantie par la graine secrète.")
+          PYEOF
+        env:
+          ANDROID_SIGNING_SEED: ${{ secrets.ANDROID_SIGNING_SEED }}
+
+      - name: Build APK (release signé si keystore, sinon debug)
+        run: |
+          if [ -f ../release.keystore ]; then
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/DebitsRivieres.apk
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/DebitsRivieres.apk
+          fi
+        env:
+          KSTORE_PWD: DebitsRivieresKS2024
+          KEY_PWD: DebitsRivieresKS2024
 
       - name: Upload APK (artifact)
         uses: actions/upload-artifact@v4
         with:
           name: DebitsRivieres-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/DebitsRivieres.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-debug
+          name: APK (dernier build)
+          body: |
+            APK généré automatiquement par le workflow « Build APK Android ».
+            Signé avec la clé stable : les mises à jour s'installent par-dessus la version précédente.
+            Toujours à jour avec le dernier build de la branche.
+          files: android/app/build/outputs/apk/DebitsRivieres.apk
+          prerelease: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

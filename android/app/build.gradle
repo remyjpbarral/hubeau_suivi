@@ -10,8 +10,8 @@ android {
         applicationId "fr.mondossier.debitsrivieres"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 3
+        versionName "1.2"
     }
 
     buildTypes {
@@ -46,6 +46,9 @@ android {
     buildTypes {
         release {
             signingConfig signingConfigs.release
+            // clé EC : v1 (JAR) ne supporte pas EC ; v2 suffit pour Android 7+ (minSdk 24)
+            enableV1Signing false
+            enableV2Signing true
         }
     }
 }
